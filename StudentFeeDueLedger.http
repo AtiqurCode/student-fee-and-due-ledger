@@ -1,0 +1,9 @@
+@StudentFeeDueLedger_HostAddress = http://localhost:8080
+
+GET {{StudentFeeDueLedger_HostAddress}}/
+Accept: application/json
+
+###
+
+GET {{StudentFeeDueLedger_HostAddress}}/api/health
+Accept: application/json
