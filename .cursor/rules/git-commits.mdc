@@ -1,0 +1,23 @@
+---
+description: Git commit authorship and style for this repo
+alwaysApply: true
+---
+
+# Git commit rules
+
+When committing in this repo:
+
+- Author every commit as **AtiqurCode** / **atqur9@gmail.com**
+- Do **not** write `git config` (global or local). Use per-commit identity instead:
+
+```bash
+git -c user.name="AtiqurCode" -c user.email="atqur9@gmail.com" commit ...
+```
+
+- Write messages like a human teammate: short, imperative, no AI/agent flair
+- Never attribute commits to Claude, Cursor, Copilot, or any agent
+- Prefer one logical change per commit; split into multiple commits when that reads cleaner
+- Commit on the current branch (`master` unless told otherwise)
+- Do **not** push unless explicitly asked
+- If the remote has divergent history or merge conflicts, stop and ask before resolving/pushing
+- Keep secrets out of commits (`.env`, credentials, keys)
