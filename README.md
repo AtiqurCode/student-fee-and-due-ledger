@@ -2,6 +2,15 @@
 
 Dockerized stack: ASP.NET Core API, React (Vite) frontend, PostgreSQL, Redis.
 
+```text
+.
+├── backend/     # ASP.NET Core API
+├── frontend/    # React (Vite)
+├── docker-compose.yml
+├── DECISIONS.md
+└── README.md
+```
+
 ## Prerequisites
 
 - Docker Desktop (or Docker Engine + Compose v2)
@@ -58,7 +67,7 @@ docker compose up postgres redis
 API:
 
 ```bash
-dotnet run --project StudentFeeDueLedger.csproj --urls http://localhost:8080
+dotnet run --project backend/StudentFeeDueLedger.csproj --urls http://localhost:8080
 ```
 
 Frontend:

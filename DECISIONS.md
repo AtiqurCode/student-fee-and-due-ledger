@@ -38,9 +38,16 @@
 
 Rationale: health-check traffic is a deliberate smoke test for Docker wiring. Domain cache keys will sit under the same `StudentFeeDueLedger:` instance prefix once fee entities exist.
 
+## Repo layout
+
+- `backend/` — ASP.NET Core API (+ its Dockerfile)
+- `frontend/` — React (Vite) app (+ its Dockerfile)
+- Root keeps `docker-compose.yml`, `README.md`, `DECISIONS.md`, and env samples
+
 ## Docker layout
 
 - `postgres`, `redis`, `api`, `frontend` in one `docker-compose.yml`
+- API build context is `./backend`; frontend build context is `./frontend`
 - API listens on container port `8080` → host `localhost:8080`
 - Frontend nginx serves the Vite build on host `localhost:5173`
 - Frontend build bakes `VITE_API_URL` so the browser calls the published API port, not the Docker-internal hostname
