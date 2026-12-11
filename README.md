@@ -17,19 +17,30 @@ Cashiers pick a branch in the header (no login), enroll students with discounts,
 
 ## Table of contents
 
-1. [Screenshots](#screenshots)
-2. [Quick start (Docker)](#quick-start-docker)
-3. [Repository layout](#repository-layout)
-4. [System architecture](#system-architecture)
-5. [Database architecture](#database-architecture)
-6. [How components communicate](#how-components-communicate)
-7. [Core domain rules](#core-domain-rules)
-8. [API reference](#api-reference)
-9. [Local development](#local-development)
-10. [Demo data](#demo-data)
-11. [Load & smoke tests](#load--smoke-tests)
-12. [Troubleshooting](#troubleshooting)
-13. [Further reading](#further-reading)
+1. [Demo video](#demo-video)
+2. [Screenshots](#screenshots)
+3. [Quick start (Docker)](#quick-start-docker)
+4. [Repository layout](#repository-layout)
+5. [System architecture](#system-architecture)
+6. [Database architecture](#database-architecture)
+7. [How components communicate](#how-components-communicate)
+8. [Core domain rules](#core-domain-rules)
+9. [API reference](#api-reference)
+10. [Local development](#local-development)
+11. [Demo data](#demo-data)
+12. [Load & smoke tests](#load--smoke-tests)
+13. [Troubleshooting](#troubleshooting)
+14. [Further reading](#further-reading)
+
+---
+
+## Demo video
+
+End-to-end product walkthrough (setup, enroll, collect fees, reports):
+
+**[Watch on Loom →](https://www.loom.com/share/9fd945b5d99848be86ac82b391c5627e)**
+
+[![Fee Ledger demo walkthrough](https://cdn.loom.com/sessions/thumbnails/9fd945b5d99848be86ac82b391c5627e-with-play.gif)](https://www.loom.com/share/9fd945b5d99848be86ac82b391c5627e)
 
 ---
 
