@@ -4,50 +4,91 @@
 
 | Area | Choice | Why |
 |------|--------|-----|
-| Backend | ASP.NET Core on .NET 10 | Assignment allows .NET 8+, local SDK is 10; Docker uses `mcr.microsoft.com/dotnet/*:10.0` |
-| ORM | EF Core + Npgsql | First-class Postgres support, simple schema bootstrap for the API |
-| Frontend | React 19 + Vite (JavaScript) | Fast tooling, React 18+ requirement |
-| UI | Plain CSS | Keep the Docker/scaffold thin; swap in a UI kit when domain screens land |
+| Backend | ASP.NET Core on .NET 10 | Assignment allows .NET 8+; local SDK / Docker images are 10.0 |
+| ORM | EF Core + Npgsql + migrations | Schema versioning in Docker via `MigrateAsync()` |
+| Frontend | React 19 + TypeScript + MUI | Faster cashier forms/tables; React 18+ requirement |
 | Database | PostgreSQL 16 | Required |
 | Cache | Redis 7 | Required |
 
-## Environment variables
-
-| Variable | Used by | Purpose |
-|----------|---------|---------|
-| `ConnectionStrings__Postgres` / `POSTGRES_CONNECTION` | API | PostgreSQL connection string |
-| `ConnectionStrings__Redis` / `REDIS_CONNECTION` | API | Redis endpoint |
-| `VITE_API_URL` | Frontend build | Browser-facing backend base URL (default `http://localhost:8080`) |
-| `API_PORT` | Compose | Host port for API (default `8080`) |
-| `FRONTEND_PORT` | Compose | Host port for UI (default `5173`) |
-| `POSTGRES_*` / `REDIS_PORT` | Compose | DB/cache credentials and published ports |
-
-## What we store in Redis
-
-**Current (wired now)**
-
-- Key: `StudentFeeDueLedger:health:ping-count`
-- Value: integer counter
-- TTL: 24 hours
-- Purpose: prove Redis connectivity on `/api/health` and keep a cheap shared counter across API instances
-
-**Planned for domain features**
-
-- Cached student fee-due summaries / list pages (read-heavy, invalidate on payment or fee mutation)
-- Short-lived idempotency keys for payment submissions if needed
-
-Rationale: health-check traffic is a deliberate smoke test for Docker wiring. Domain cache keys will sit under the same `StudentFeeDueLedger:` instance prefix once fee entities exist.
-
 ## Repo layout
 
-- `backend/` — ASP.NET Core API (+ its Dockerfile)
-- `frontend/` — React (Vite) app (+ its Dockerfile)
-- Root keeps `docker-compose.yml`, `README.md`, `DECISIONS.md`, and env samples
+- `backend/` — ASP.NET Core API (+ Dockerfile)
+- `frontend/` — React (Vite/TS/MUI) (+ Dockerfile)
+- `loadtest/` — concurrent payment script
+- Root: `docker-compose.yml`, `README.md`, `DECISIONS.md`, `AI_USAGE.md`
 
-## Docker layout
+## Money
 
-- `postgres`, `redis`, `api`, `frontend` in one `docker-compose.yml`
-- API build context is `./backend`; frontend build context is `./frontend`
-- API listens on container port `8080` → host `localhost:8080`
-- Frontend nginx serves the Vite build on host `localhost:5173`
-- Frontend build bakes `VITE_API_URL` so the browser calls the published API port, not the Docker-internal hostname
+- All amounts are integer BDT.
+- `discountPercent` is 0–100 with max 2 decimal places.
+- `totalDiscount = Round(totalFee * discountPercent / 100)` using **away-from-zero** midpoint rounding (`MidpointRounding.AwayFromZero`), so 87.5 → 88.
+- Enrollment snapshots course fees into `StudentCourse.FeeSnapshot` plus student totals. Later `PATCH /courses/{id}` only changes `Course.CurrentFee`.
+
+## Branch codes
+
+Cashiers only enter a **branch name**. `Code` is auto-generated from name initials (e.g. “Dhaka Gulshan” → `DG`) and de-duplicated with a numeric suffix if needed. Optional `code` in the API body remains for scripts/tests.
+
+Adding courses to an **existing** program: `POST /programs/{id}/courses`.
+
+## Receipt numbers
+
+Format: `BBBBNNNNNN` (10 digits)
+
+- `BBBB` = branch `ReceiptPrefix` (auto-assigned 0001, 0002, … on branch create)
+- `NNNNNN` = per-branch sequence from `ReceiptSequences.NextValue`
+
+Allocated inside the payment DB transaction with:
+
+```sql
+UPDATE "ReceiptSequences" SET "NextValue" = "NextValue" + 1 WHERE "BranchId" = @id
+```
+
+Guarantees gapless, unique numbers under concurrent cashiers / multiple API instances. Reversed receipts are never reused. Human branch `Code` (e.g. `DHK`) is separate from the numeric receipt prefix.
+
+## Concurrency
+
+- Same-student payment/reversal: transaction + row lock on the student (`UPDATE ... SET "Name"="Name"` / EF `ExecuteUpdate`) so concurrent cashiers serialize; then due check + receipt alloc + insert.
+- Double-click / retries: required `Idempotency-Key` header; Redis SETNX stores pending then final JSON (24h TTL).
+- Overpay returns **422**. Second reverse returns **409**.
+
+## Collection “day”
+
+- Calendar day is **Asia/Dhaka (UTC+6)** regardless of server TZ.
+- Payments counted by `receivedAt` Dhaka day.
+- Reversals counted by `reversedAt` Dhaka day on the **original payment’s branch**.
+- Historical day reports do not change when a later reversal happens on another day.
+
+## Redis keys
+
+| Key | Purpose | TTL |
+|-----|---------|-----|
+| `idem:payment:{key}` | Payment idempotency | 24h |
+| `idem:reversal:{key}` | Reversal idempotency | 24h |
+| `programs:all` | Cache GET /programs | 60s (invalidate on write) |
+| `students:list:*` | Cache GET /students | 30s (invalidate on enroll/pay/reverse) |
+| `health:ping-count` | Health smoke counter | 24h |
+
+Postgres remains the ledger source of truth.
+
+## Bonus due report
+
+`GET /branches/{branchId}/dues` returns total due for students enrolled at that branch, grouped by program. Due is computed live from snapshotted payable minus non-reversed payments.
+
+## Entity naming
+
+Domain type is `TrainingProgram` (table `Programs`) to avoid clashing with ASP.NET top-level `Program` class.
+
+## Production trade-offs / what we would change
+
+- Replace advisory locks with `SELECT … FOR UPDATE` on a dedicated lock row if we need lock introspection.
+- Add auth/roles (admin vs cashier), audit log, and OpenTelemetry.
+- Stronger cache invalidation (pub/sub or version tokens) instead of short TTL + key deletes.
+- Cap receipt sequence overflow handling with ops alerts before 999999.
+- Run API as multiple replicas behind a load balancer; Redis + DB locks already support that path.
+
+## UI
+
+- No login; cashier picks branch from header dropdown (stored in `localStorage`).
+- Payments use selected branch as collecting branch.
+- All timestamps rendered in Asia/Dhaka in the browser.
+- Buttons disable while requests are in flight; idempotency keys generated per attempt.
