@@ -1,10 +1,19 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Distributed;
+using StackExchange.Redis;
+using StudentFeeDueLedger.Contracts;
 using StudentFeeDueLedger.Data;
+using StudentFeeDueLedger.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
+builder.Services.AddControllers()
+    .AddJsonOptions(o =>
+    {
+        o.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+    });
 builder.Services.AddCors(options =>
 {
     options.AddDefaultPolicy(policy =>
@@ -32,17 +41,31 @@ builder.Services.AddStackExchangeRedisCache(options =>
     options.InstanceName = "StudentFeeDueLedger:";
 });
 
+builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
+    ConnectionMultiplexer.Connect(redisConnection));
+
+builder.Services.AddScoped<BranchService>();
+builder.Services.AddScoped<ProgramService>();
+builder.Services.AddScoped<StudentService>();
+builder.Services.AddScoped<PaymentService>();
+builder.Services.AddScoped<CollectionService>();
+builder.Services.AddScoped<ReceiptService>();
+builder.Services.AddScoped<IdempotencyService>();
+builder.Services.AddScoped<CacheService>();
+builder.Services.AddScoped<SeedService>();
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-    await db.Database.EnsureCreatedAsync();
+    await db.Database.MigrateAsync();
 
-    if (!await db.AppMeta.AnyAsync(m => m.Key == "bootstrap"))
+    // Auto-load demo data when the database is empty
+    if (!await db.Branches.AnyAsync())
     {
-        db.AppMeta.Add(new AppMeta { Key = "bootstrap", Value = "ok" });
-        await db.SaveChangesAsync();
+        var seeder = scope.ServiceProvider.GetRequiredService<SeedService>();
+        await seeder.SeedDemoAsync(force: false, CancellationToken.None);
     }
 }
 
@@ -52,6 +75,26 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors();
+
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (AppException ex)
+    {
+        context.Response.StatusCode = ex.StatusCode;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new ApiError(ex.Message, ex.Errors));
+    }
+    catch (Exception)
+    {
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        context.Response.ContentType = "application/json";
+        await context.Response.WriteAsJsonAsync(new ApiError("Something went wrong on the server. Please try again."));
+    }
+});
 
 app.MapGet("/", () => Results.Ok(new
 {
@@ -106,4 +149,5 @@ app.MapGet("/api/health", async (AppDbContext db, IDistributedCache cache) =>
         statusCode: healthy ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);
 });
 
+app.MapControllers();
 app.Run();
