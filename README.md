@@ -254,69 +254,76 @@ flowchart TB
 
 ```mermaid
 erDiagram
-  BRANCH ||--o{ TRAINING_PROGRAM : has
-  BRANCH ||--|| RECEIPT_SEQUENCE : owns
-  BRANCH ||--o{ STUDENT : home
-  BRANCH ||--o{ PAYMENT : collects
-  TRAINING_PROGRAM ||--o{ COURSE : contains
-  TRAINING_PROGRAM ||--o{ STUDENT : enrolls
-  STUDENT ||--o{ STUDENT_COURSE : snapshots
-  COURSE ||--o{ STUDENT_COURSE : referenced
-  STUDENT ||--o{ PAYMENT : pays
-  PAYMENT ||--o| PAYMENT_REVERSAL : may_have
+  BRANCH ||--o{ TRAINING_PROGRAM : "has"
+  BRANCH ||--|| RECEIPT_SEQUENCE : "owns"
+  BRANCH ||--o{ STUDENT : "home"
+  BRANCH ||--o{ PAYMENT : "collects"
+  TRAINING_PROGRAM ||--o{ COURSE : "contains"
+  TRAINING_PROGRAM ||--o{ STUDENT : "enrolls"
+  STUDENT ||--o{ STUDENT_COURSE : "snapshots"
+  COURSE ||--o{ STUDENT_COURSE : "referenced"
+  STUDENT ||--o{ PAYMENT : "pays"
+  PAYMENT ||--o| PAYMENT_REVERSAL : "may reverse"
 
   BRANCH {
-    uuid Id PK
+    string Id PK
     string Code UK
     string Name
     int ReceiptPrefix UK
   }
+
   RECEIPT_SEQUENCE {
-    uuid BranchId PK_FK
-    long NextValue
+    string BranchId PK
+    int NextValue
   }
+
   TRAINING_PROGRAM {
-    uuid Id PK
-    uuid BranchId FK
+    string Id PK
+    string BranchId FK
     string Name
   }
+
   COURSE {
-    uuid Id PK
-    uuid ProgramId FK
+    string Id PK
+    string ProgramId FK
     string Name
     int CurrentFee
   }
+
   STUDENT {
-    uuid Id PK
-    uuid BranchId FK
-    uuid ProgramId FK
+    string Id PK
+    string BranchId FK
+    string ProgramId FK
     string Mobile UK
-    decimal DiscountPercent
+    float DiscountPercent
     int TotalFee
     int TotalDiscount
     int TotalPayable
   }
+
   STUDENT_COURSE {
-    uuid Id PK
-    uuid StudentId FK
-    uuid CourseId FK
+    string Id PK
+    string StudentId FK
+    string CourseId FK
     int FeeSnapshot
     int DiscountAmount
   }
+
   PAYMENT {
-    uuid Id PK
-    uuid StudentId FK
-    uuid BranchId FK
+    string Id PK
+    string StudentId FK
+    string BranchId FK
     int Amount
     string ReceiptNumber UK
-    bool IsReversed
-    datetime ReceivedAt
+    boolean IsReversed
+    string ReceivedAt
   }
+
   PAYMENT_REVERSAL {
-    uuid Id PK
-    uuid PaymentId UK_FK
+    string Id PK
+    string PaymentId FK
     string Reason
-    datetime ReversedAt
+    string ReversedAt
   }
 ```
 
