@@ -38,9 +38,14 @@ Cashiers pick a branch in the header (no login), enroll students with discounts,
 
 End-to-end product walkthrough (setup, enroll, collect fees, reports):
 
-**[Watch on Loom →](https://www.loom.com/share/9fd945b5d99848be86ac82b391c5627e)**
-
-[![Fee Ledger demo walkthrough](https://cdn.loom.com/sessions/thumbnails/9fd945b5d99848be86ac82b391c5627e-with-play.gif)](https://www.loom.com/share/9fd945b5d99848be86ac82b391c5627e)
+<div>
+  <a href="https://www.loom.com/share/9fd945b5d99848be86ac82b391c5627e">
+    <p>Student Fee & Due Ledger - Project Walkthrough - Watch Video</p>
+  </a>
+  <a href="https://www.loom.com/share/9fd945b5d99848be86ac82b391c5627e">
+    <img style="max-width:300px;" src="https://www.loom.com/v1/videos/9fd945b5d99848be86ac82b391c5627e/thumbnail.gif" alt="Student Fee & Due Ledger - Project Walkthrough" />
+  </a>
+</div>
 
 ---
 
