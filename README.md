@@ -1,141 +1,564 @@
-# Student Fee Due Ledger
+# Fee Ledger — Student Fee & Due Ledger
 
-IT training institute ledger: branches, programs/courses, enrollment with discount, payments with gapless receipts, reversals, and daily collection reports.
+Multi-branch fee collection system for an IT training institute: **branches → programs → courses → enrollments → payments → reports**.
 
-```text
-.
-├── backend/      # ASP.NET Core API (.NET 10)
-├── frontend/     # React 19 + TypeScript + MUI
-├── loadtest/     # concurrent payment script
-├── docker-compose.yml
-├── DECISIONS.md
-└── AI_USAGE.md
-```
+Cashiers pick a branch in the header (no login), enroll students with discounts, take money with **gapless branch-prefixed receipts**, reverse mistakes, and run **Dhaka-calendar** collection reports by day / month / range / year.
 
-## Prerequisites
+| | |
+|---|---|
+| **Frontend** | http://localhost:5173 |
+| **API** | http://localhost:8080 |
+| **Health** | http://localhost:8080/api/health |
+| **pgAdmin** | http://localhost:5050 |
+| **Redis Insight** | http://localhost:5540 |
+| **Stack** | ASP.NET Core (.NET 10) · React 19 + TypeScript + MUI · PostgreSQL 16 · Redis 7 · Docker Compose |
 
-- Docker Desktop (Compose v2)
+---
 
-## Quick start
+## Table of contents
+
+1. [Screenshots](#screenshots)
+2. [Quick start (Docker)](#quick-start-docker)
+3. [Repository layout](#repository-layout)
+4. [System architecture](#system-architecture)
+5. [Database architecture](#database-architecture)
+6. [How components communicate](#how-components-communicate)
+7. [Core domain rules](#core-domain-rules)
+8. [API reference](#api-reference)
+9. [Local development](#local-development)
+10. [Demo data](#demo-data)
+11. [Load & smoke tests](#load--smoke-tests)
+12. [Troubleshooting](#troubleshooting)
+13. [Further reading](#further-reading)
+
+---
+
+## Screenshots
+
+Thumbnails are scaled for the grid only — **click any image** to open the original full-resolution PNG.
+
+<table>
+  <tr>
+    <td align="center" valign="top" width="33%">
+      <a href="docs/screenshots/Home.png" title="Open full resolution">
+        <img src="docs/screenshots/Home.png" alt="Home dashboard" width="100%" />
+      </a>
+      <br />
+      <sub><b>Home</b> — KPIs & highest dues</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <a href="docs/screenshots/Students.png" title="Open full resolution">
+        <img src="docs/screenshots/Students.png" alt="Students list" width="100%" />
+      </a>
+      <br />
+      <sub><b>Students</b> — search, filters, take money</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <a href="docs/screenshots/Students%20Details.png" title="Open full resolution">
+        <img src="docs/screenshots/Students%20Details.png" alt="Student detail" width="100%" />
+      </a>
+      <br />
+      <sub><b>Student detail</b> — pay, PDF, reverse</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="33%">
+      <a href="docs/screenshots/Students%20Enroll.png" title="Open full resolution">
+        <img src="docs/screenshots/Students%20Enroll.png" alt="Enroll student" width="100%" />
+      </a>
+      <br />
+      <sub><b>Enroll</b> — courses & discount preview</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <a href="docs/screenshots/Branch%20Reports.png" title="Open full resolution">
+        <img src="docs/screenshots/Branch%20Reports.png" alt="Collection reports" width="100%" />
+      </a>
+      <br />
+      <sub><b>Reports</b> — day / month / range / year</sub>
+    </td>
+    <td align="center" valign="top" width="33%">
+      <a href="docs/screenshots/Setup.png" title="Open full resolution">
+        <img src="docs/screenshots/Setup.png" alt="Setup branches" width="100%" />
+      </a>
+      <br />
+      <sub><b>Setup</b> — branches & receipt prefixes</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Quick start (Docker)
+
+**Prerequisite:** Docker Desktop with Compose v2.
 
 ```bash
-cp .env.example .env   # optional
-docker compose down -v # first time / schema reset
+# from repo root
+cp .env.example .env          # optional — defaults already work
+docker compose down -v        # clean volumes on first run / schema reset
 docker compose up --build
 ```
 
-| Service | URL |
-|---------|-----|
-| Frontend | http://localhost:5173 |
+Then open **http://localhost:5173**, pick a branch (or click **Demo** / **Load demo**), and collect fees.
+
+| Command | Purpose |
+|---------|---------|
+| `docker compose up --build` | Build & start all services |
+| `docker compose down` | Stop containers (keep data) |
+| `docker compose down -v` | Stop and wipe Postgres/Redis volumes |
+
+| Service | Host URL / port |
+|---------|-----------------|
+| Frontend (nginx) | http://localhost:5173 |
 | API | http://localhost:8080 |
-| Health | http://localhost:8080/api/health |
+| PostgreSQL | `localhost:5432` |
+| Redis | `localhost:6379` |
+| **pgAdmin** (Postgres UI) | http://localhost:5050 |
+| **Redis Insight** | http://localhost:5540 |
 
-Stop: `docker compose down`  
-Reset DB/cache: `docker compose down -v`
+### Database / Redis browser tools
 
-## Environment variables
+Compose also starts management UIs so you can inspect data without CLI clients:
 
-| Variable | Purpose |
-|----------|---------|
-| `POSTGRES_CONNECTION` / `ConnectionStrings__Postgres` | API → PostgreSQL |
-| `REDIS_CONNECTION` / `ConnectionStrings__Redis` | API → Redis |
-| `VITE_API_URL` | Frontend browser → API base URL |
-| `API_PORT` | Host port for API (default 8080) |
-| `FRONTEND_PORT` | Host port for UI (default 5173) |
+| Tool | URL | Login / connect |
+|------|-----|-----------------|
+| **pgAdmin** | http://localhost:5050 | Email **`admin@example.com`** (full address with `@`) · password **`admin123`**. Then open **Fee Ledger Postgres** and enter DB password `postgres` when prompted. If login fails after changing env, reset: `docker compose stop pgadmin && docker compose rm -f pgadmin && docker volume rm studentfeedueledger_pgadmin_data && docker compose up -d pgadmin` |
+| **Redis Insight** | http://localhost:5540 | Add database → host **`redis`**, port **`6379`**, no username/password. URL: `redis://redis:6379` (use `redis`, not `127.0.0.1` — Insight runs inside Docker). |
 
-See `.env.example`.
+Ports: `PGADMIN_PORT`, `REDIS_INSIGHT_PORT` in `.env`.
 
-## Local dev (apps outside Docker)
-
-```bash
-docker compose up postgres redis
-dotnet run --project backend/StudentFeeDueLedger.csproj --urls http://localhost:8080
-cd frontend && cp .env.example .env && npm install && npm run dev
-```
-
-## UI screens
-
-1. **Setup** — create branches, programs+courses, update course fees  
-2. **Enroll** — student name/mobile, program, multi-course, discount %; shows payable preview  
-3. **Students** — list/search; payable / paid / due  
-4. **Student details** — snapshots, take payment, reverse with reason  
-5. **Collections** — branch + Dhaka date report  
-6. **Dues** — bonus branch due report by program  
-
-Header **Cashier branch** dropdown sets the collecting branch (no login).
-
-## API (required + bonus)
-
-| Method | Path | Notes |
-|--------|------|-------|
-| POST | `/branches` | |
-| GET | `/branches` | |
-| POST | `/programs` | body includes `courses[]` |
-| GET | `/programs` | |
-| PATCH | `/courses/{courseId}` | `{ "fee": number }` |
-| POST | `/students` | enrollment |
-| GET | `/students?q=` | search name/mobile |
-| GET | `/students/{id}` | full ledger |
-| POST | `/students/{id}/payments` | header `Idempotency-Key` required |
-| POST | `/payments/{id}/reversal` | header `Idempotency-Key` required |
-| GET | `/branches/{id}/collections` | Collections for period: `date=YYYY-MM-DD`, `month=YYYY-MM`, `year=YYYY`, or `from`+`to` |
-| GET | `/branches/{id}/dues` | bonus |
-
-Errors return JSON `{ "message": "...", "errors": { ... } }` with 400 / 409 / 422 as appropriate.
-
-## Demo data
-
-Empty DB auto-seeds on API startup. Or click **Load demo** in the header / Setup, or:
-
-```bash
-curl -X POST "http://localhost:8080/demo/seed?force=true"
-```
-
-Creates 3 branches (Dhaka / Chattogram / Sylhet), 4 programs, 12 students, sample payments + one reversal.
-
-## Demo walkthrough
-
-1. Open http://localhost:5173 → pick **Dhaka Gulshan** in the header  
-2. Home shows due students — tap one → **Take money** (quick amount chips)  
-3. Students list: live search, filter Has due, row click opens ledger  
-4. Reports: daily collection + branch dues in one place  
-5. Setup / Enroll still available for admin flows  
-
-
-## Load test
-
-Script: [`loadtest/concurrent-payments.mjs`](loadtest/concurrent-payments.mjs) (Node 18+)
-
-```bash
-# API must be running
-node loadtest/concurrent-payments.mjs
-# optional:
-# CONCURRENCY=40 AMOUNT=1 node loadtest/concurrent-payments.mjs
-```
-
-Smoke rules check: `node loadtest/smoke.mjs`
-
-### Sample result (local Docker API, verified)
-
-```text
-concurrency=20 amount=1
-http_success=20 http_fail=0
-unique_receipts=20
-totalPaid=20 due=980
-expected_paid=20
-PASS: no duplicate receipts; paid did not exceed payable
-```
-
-Also verified via `node loadtest/smoke.mjs`: discount 15% on 35000 → 5250/29750, receipt length 10, idempotent replay, overpay 422, second reverse 409, collections + dues OK.
-
-Interpretation: 20 parallel 1 BDT payments on a 1000 BDT payable student produced 20 distinct receipts and no overpay. Failures under higher concurrency for larger amounts are expected **422** once due is exhausted.
-
-## Verify health
+Health check:
 
 ```bash
 curl http://localhost:8080/api/health
 ```
 
-## Design notes
+Expected shape: `{ "status": "healthy", "postgres": "up", "redis": "up", ... }`.
 
-See [DECISIONS.md](DECISIONS.md). AI assist notes: [AI_USAGE.md](AI_USAGE.md).
+---
+
+## Repository layout
+
+```text
+StudentFeeDueLedger/
+├── backend/                 # ASP.NET Core Web API (.NET 10)
+│   ├── Controllers/         # HTTP endpoints
+│   ├── Services/            # Business logic, receipts, seed, cache
+│   ├── Contracts/           # Request/response DTOs
+│   ├── Data/                # EF entities + migrations
+│   ├── Domain/              # MoneyMath, DhakaTime
+│   └── Dockerfile
+├── frontend/                # React 19 + TypeScript + MUI (Vite)
+│   ├── src/pages/           # Home, Students, Enroll, Reports, Setup
+│   ├── src/api/             # Typed fetch client
+│   ├── src/context/         # Branch selection (localStorage)
+│   └── Dockerfile
+├── loadtest/                # Node smoke + concurrent payment scripts
+├── docs/screenshots/        # UI references used in this README
+├── docker-compose.yml
+├── .env.example
+├── DECISIONS.md             # Why we chose X over Y
+└── AI_USAGE.md              # AI assist disclosure for reviewers
+```
+
+---
+
+## System architecture
+
+### High-level components
+
+```text
+┌─────────────────┐     HTTP JSON      ┌──────────────────────┐
+│  React + MUI UI │ ─────────────────► │  ASP.NET Core API    │
+│  :5173 (nginx)  │ ◄───────────────── │  :8080               │
+└─────────────────┘   VITE_API_URL     └──────────┬───────────┘
+                                                  │
+                         ┌────────────────────────┼────────────────────────┐
+                         │                        │                        │
+                         ▼                        ▼                        ▼
+                  ┌─────────────┐          ┌─────────────┐          ┌─────────────┐
+                  │ PostgreSQL  │          │    Redis    │          │  Filesystem │
+                  │  ledger DB  │          │ idem+cache  │          │  migrations │
+                  │    :5432    │          │    :6379    │          │  (EF Core)  │
+                  └─────────────┘          └─────────────┘          └─────────────┘
+```
+
+### Runtime (Docker Compose)
+
+```mermaid
+flowchart LR
+  Browser["Browser"]
+  UI["frontend<br/>nginx :5173"]
+  API["api<br/>ASP.NET :8080"]
+  PGA["pgAdmin :5050"]
+  RI["Redis Insight :5540"]
+  PG[(postgres :5432)]
+  RD[(redis :6379)]
+
+  Browser -->|UI assets| UI
+  Browser -->|REST JSON<br/>VITE_API_URL| API
+  Browser -->|inspect SQL| PGA
+  Browser -->|inspect keys| RI
+  API -->|EF Core / Npgsql| PG
+  API -->|idempotency + short caches| RD
+  PGA --> PG
+  RI --> RD
+```
+
+### Backend layering
+
+```mermaid
+flowchart TB
+  subgraph HTTP
+    C[Controllers]
+  end
+  subgraph Application
+    S[Services<br/>Branch / Program / Student / Payment / Collection / Seed]
+    D[Domain<br/>MoneyMath · DhakaTime]
+  end
+  subgraph Infrastructure
+    EF[AppDbContext + Migrations]
+    R[Redis DistributedCache]
+  end
+
+  C --> S
+  S --> D
+  S --> EF
+  S --> R
+```
+
+**Roles of each store**
+
+| Store | Owns |
+|-------|------|
+| **PostgreSQL** | Source of truth — students, fees, payments, receipts, reversals |
+| **Redis** | Idempotency keys (24h), short-lived list/program caches, health ping counter |
+| **Browser localStorage** | Selected cashier branch id |
+
+---
+
+## Database architecture
+
+### Entity relationship
+
+```mermaid
+erDiagram
+  BRANCH ||--o{ TRAINING_PROGRAM : has
+  BRANCH ||--|| RECEIPT_SEQUENCE : owns
+  BRANCH ||--o{ STUDENT : home
+  BRANCH ||--o{ PAYMENT : collects
+  TRAINING_PROGRAM ||--o{ COURSE : contains
+  TRAINING_PROGRAM ||--o{ STUDENT : enrolls
+  STUDENT ||--o{ STUDENT_COURSE : snapshots
+  COURSE ||--o{ STUDENT_COURSE : referenced
+  STUDENT ||--o{ PAYMENT : pays
+  PAYMENT ||--o| PAYMENT_REVERSAL : may_have
+
+  BRANCH {
+    uuid Id PK
+    string Code UK
+    string Name
+    int ReceiptPrefix UK
+  }
+  RECEIPT_SEQUENCE {
+    uuid BranchId PK_FK
+    long NextValue
+  }
+  TRAINING_PROGRAM {
+    uuid Id PK
+    uuid BranchId FK
+    string Name
+  }
+  COURSE {
+    uuid Id PK
+    uuid ProgramId FK
+    string Name
+    int CurrentFee
+  }
+  STUDENT {
+    uuid Id PK
+    uuid BranchId FK
+    uuid ProgramId FK
+    string Mobile UK
+    decimal DiscountPercent
+    int TotalFee
+    int TotalDiscount
+    int TotalPayable
+  }
+  STUDENT_COURSE {
+    uuid Id PK
+    uuid StudentId FK
+    uuid CourseId FK
+    int FeeSnapshot
+    int DiscountAmount
+  }
+  PAYMENT {
+    uuid Id PK
+    uuid StudentId FK
+    uuid BranchId FK
+    int Amount
+    string ReceiptNumber UK
+    bool IsReversed
+    datetime ReceivedAt
+  }
+  PAYMENT_REVERSAL {
+    uuid Id PK
+    uuid PaymentId UK_FK
+    string Reason
+    datetime ReversedAt
+  }
+```
+
+> EF maps `TrainingProgram` → table `Programs` (avoids clashing with ASP.NET’s `Program` class).
+
+### Money & snapshots
+
+```text
+Enrollment
+  Course.CurrentFee  ──snapshot──►  StudentCourse.FeeSnapshot
+  discount %         ──► DiscountAmount (half-up)
+  Student.TotalPayable = Σ fee − Σ discount
+
+Later PATCH /courses/{id} only updates Course.CurrentFee
+Existing StudentCourse rows stay locked forever
+```
+
+### Receipt numbers
+
+Format: **10 digits** `PPPPssssss` (no separators)
+
+| Part | Example | Meaning |
+|------|---------|---------|
+| `PPPP` | `0001` | Branch `ReceiptPrefix` (shown in Setup) |
+| `ssssss` | `000009` | Per-branch gapless sequence |
+
+Example: Dhaka Gulshan prefix `0001` → first receipts `0001000001`, `0001000002`, …
+
+Allocated inside the payment transaction:
+
+```sql
+UPDATE "ReceiptSequences"
+SET "NextValue" = "NextValue" + 1
+WHERE "BranchId" = @id;
+```
+
+Reversed receipts are **never** reused.
+
+---
+
+## How components communicate
+
+### Browser → API
+
+- JSON over HTTP (`Content-Type: application/json`)
+- Base URL from `VITE_API_URL` (baked into the frontend image at build time)
+- Payment / reverse require header: `Idempotency-Key: <uuid>`
+- Errors: `{ "message": "...", "errors": { "field": ["..."] } }` with `400` / `409` / `422`
+
+### Typical cashier payment flow
+
+```mermaid
+sequenceDiagram
+  actor Cashier
+  participant UI as React UI
+  participant API as ASP.NET API
+  participant Redis
+  participant PG as PostgreSQL
+
+  Cashier->>UI: Take money (amount)
+  UI->>API: POST /students/{id}/payments<br/>Idempotency-Key
+  API->>Redis: SETNX idem key (pending)
+  alt duplicate key
+    Redis-->>API: existing response
+    API-->>UI: cached 200 / prior status
+  else first attempt
+    API->>PG: BEGIN
+    API->>PG: lock student row
+    API->>PG: due check (reject overpay → 422)
+    API->>PG: bump ReceiptSequences
+    API->>PG: INSERT Payment
+    API->>PG: COMMIT
+    API->>Redis: store final JSON (24h)
+    API-->>UI: receipt + balances
+  end
+  UI-->>Cashier: toast + refreshed ledger
+```
+
+### Collection report query params
+
+`GET /branches/{id}/collections` accepts **one** of:
+
+| Mode | Query | Example |
+|------|-------|---------|
+| Day | `date=YYYY-MM-DD` | `?date=2026-12-11` |
+| Month | `month=YYYY-MM` | `?month=2026-12` |
+| Year | `year=YYYY` | `?year=2026` |
+| Range | `from` + `to` | `?from=2026-12-01&to=2026-12-11` |
+
+Calendar boundaries use **Asia/Dhaka (UTC+6)** regardless of server timezone.
+
+### Frontend internal wiring
+
+```text
+App shell (branch dropdown)
+  └─ BranchProvider → localStorage
+Pages → api/client.ts → fetch(VITE_API_URL + path)
+Timestamps rendered with Intl timeZone: Asia/Dhaka
+```
+
+---
+
+## Core domain rules
+
+| Rule | Behavior |
+|------|----------|
+| Currency | Integer **BDT** only |
+| Discount | `0–100`, max 2 decimals; midpoint **away from zero** (87.5 → 88) |
+| Unique names | Branch names unique globally; program names unique **per branch** |
+| Unique mobile | One student record per mobile |
+| Overpay | **422** |
+| Double reverse | **409** |
+| Idempotent retry | Same `Idempotency-Key` returns stored result |
+| Collection day | Payments by `receivedAt` Dhaka day; reversals by `reversedAt` Dhaka day |
+| Concurrent cashiers | Student row lock serializes pay/reverse on the same student |
+
+---
+
+## API reference
+
+| Method | Path | Notes |
+|--------|------|-------|
+| `POST` | `/branches` | `{ "name" }` — code + receipt prefix auto |
+| `GET` | `/branches` | |
+| `POST` | `/programs` | `{ branchId, name, courses[] }` |
+| `GET` | `/programs` | Redis-cached ~60s |
+| `POST` | `/programs/{id}/courses` | Add course to existing program |
+| `PATCH` | `/courses/{courseId}` | `{ "fee" }` — future enrollments only |
+| `POST` | `/students` | Enrollment |
+| `GET` | `/students?q=` | Search name / mobile |
+| `GET` | `/students/{id}` | Full ledger |
+| `POST` | `/students/{id}/payments` | Requires `Idempotency-Key` |
+| `POST` | `/payments/{id}/reversal` | Requires `Idempotency-Key` + reason |
+| `GET` | `/branches/{id}/collections` | See period filters above |
+| `GET` | `/branches/{id}/dues` | Due by program |
+| `POST` | `/demo/seed?force=true` | Wipe + reseed demo |
+| `GET` | `/api/health` | Postgres + Redis probe |
+
+---
+
+## Environment variables
+
+Copy from [`.env.example`](.env.example). Important knobs:
+
+| Variable | Purpose | Default |
+|----------|---------|---------|
+| `API_PORT` | Host port for API | `8080` |
+| `FRONTEND_PORT` | Host port for UI | `5173` |
+| `VITE_API_URL` | Browser → API base (build arg) | `http://localhost:8080` |
+| `POSTGRES_CONNECTION` / `ConnectionStrings__Postgres` | API → Postgres | compose service DNS |
+| `REDIS_CONNECTION` / `ConnectionStrings__Redis` | API → Redis | `redis:6379` |
+| `POSTGRES_*` | DB name/user/password/port | see `.env.example` |
+| `PGADMIN_PORT` / `PGADMIN_EMAIL` / `PGADMIN_PASSWORD` | pgAdmin UI | `5050` / `admin@example.com` / `admin123` |
+| `REDIS_INSIGHT_PORT` | Redis Insight UI | `5540` |
+
+> Rebuild the **frontend** image after changing `VITE_API_URL` (`docker compose up --build frontend`).
+
+---
+
+## Local development
+
+Run infra in Docker; apps on the host:
+
+```bash
+docker compose up postgres redis
+
+# API
+dotnet run --project backend/StudentFeeDueLedger.csproj --urls http://localhost:8080
+
+# UI (new terminal)
+cd frontend
+cp .env.example .env    # VITE_API_URL=http://localhost:8080
+npm install
+npm run dev             # http://localhost:5173
+```
+
+For host→Postgres when API runs outside Compose, set:
+
+```text
+ConnectionStrings__Postgres=Host=localhost;Port=5432;Database=student_fee_due_ledger;Username=postgres;Password=postgres
+ConnectionStrings__Redis=localhost:6379
+```
+
+---
+
+## Demo data
+
+- Empty DB **auto-seeds** on API startup.
+- Or **Demo** in the header / **Load demo** on Setup.
+- Or force wipe + reseed:
+
+```bash
+curl -X POST "http://localhost:8080/demo/seed?force=true"
+```
+
+Creates sample branches (with unique names + prefixes), programs, students, payments, and one reversal for demos.
+
+### Suggested walkthrough
+
+1. Open http://localhost:5173 → select **Dhaka Gulshan**
+2. **Home** → open a due student → **Take money**
+3. **Students** → search / filter **Has due**
+4. **Reports** → Day / Month / Year collections + Branch dues
+5. **Setup** → inspect receipt prefixes; add a course to an existing program
+6. **Enroll** → add courses for an existing mobile or create a new student
+
+---
+
+## Load & smoke tests
+
+Requires Node 18+ and a running API.
+
+```bash
+# Business-rule smoke (discount, receipt length, idempotency, overpay, reverse)
+node loadtest/smoke.mjs
+
+# Concurrent 1 BDT payments — expect unique receipts, no overpay
+node loadtest/concurrent-payments.mjs
+# CONCURRENCY=40 AMOUNT=1 node loadtest/concurrent-payments.mjs
+```
+
+### Sample concurrent result
+
+```text
+concurrency=20 amount=1
+http_success=20 http_fail=0
+unique_receipts=20
+PASS: no duplicate receipts; paid did not exceed payable
+```
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---------|-----|
+| Frontend calls wrong host | Set `VITE_API_URL` and **rebuild** frontend image |
+| API unhealthy / migrate errors | `docker compose down -v && docker compose up --build` |
+| Duplicate branch/program names | Expected — API returns **409**; names must be unique |
+| Port already in use | Change `API_PORT` / `FRONTEND_PORT` / `POSTGRES_PORT` in `.env` |
+| Stale UI after pull | Hard refresh browser; rebuild: `docker compose up --build frontend` |
+| Empty lists after seed | Pick a branch in the header dropdown |
+
+---
+
+## Further reading
+
+| Doc | Content |
+|-----|---------|
+| [DECISIONS.md](DECISIONS.md) | Stack choices, concurrency, Redis keys, production trade-offs |
+| [AI_USAGE.md](AI_USAGE.md) | Where AI helped and what was corrected manually |
+| [`loadtest/`](loadtest/) | Smoke + concurrency scripts |
+
+---
+
+**License / assignment:** take-home style ledger demo — no production auth. Add roles, audit log, and TLS before any real deployment.
