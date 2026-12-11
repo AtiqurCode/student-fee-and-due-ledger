@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Fee Ledger Postgres",
+      "Group": "Docker",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "student_fee_due_ledger",
+      "Username": "postgres",
+      "SSLMode": "prefer"
+    }
+  }
+}
