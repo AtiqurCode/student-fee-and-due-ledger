@@ -18,11 +18,12 @@ import {
   useMediaQuery,
   useTheme,
 } from '@mui/material'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import type { StudentListItem } from '../api/types'
 import { FeedbackDialog } from '../components/FeedbackDialog'
+import { ListLoading, LoadingBar, LoadingTableRow } from '../components/ListLoading'
 import { PageHeader } from '../components/PageHeader'
 import { useBranch } from '../context/useBranch'
 import { useFeedback } from '../hooks/useFeedback'
@@ -61,8 +62,18 @@ export function StudentsPage() {
   const [page, setPage] = useState(0)
   const [pageSize, setPageSize] = useState(20)
   const [filter, setFilter] = useState<'all' | 'due' | 'clear'>('all')
+  const [loading, setLoading] = useState(true)
+  const requestId = useRef(0)
+  const listKey = `${q}\0${page}\0${pageSize}\0${filter}`
+  const [seenKey, setSeenKey] = useState(listKey)
+  if (listKey !== seenKey) {
+    setSeenKey(listKey)
+    setLoading(true)
+  }
 
   const load = useCallback(async () => {
+    const id = ++requestId.current
+    setLoading(true)
     try {
       const result = await api.listStudents({
         q: q.trim() || undefined,
@@ -70,10 +81,14 @@ export function StudentsPage() {
         pageSize,
         due: filter,
       })
+      if (id !== requestId.current) return
       setRows(result.items)
       setTotalCount(result.totalCount)
     } catch (err) {
+      if (id !== requestId.current) return
       showError(err, 'Could not load students')
+    } finally {
+      if (id === requestId.current) setLoading(false)
     }
   }, [q, page, pageSize, filter, showError])
 
@@ -152,12 +167,21 @@ export function StudentsPage() {
           color={filter === 'clear' ? 'success' : 'default'}
           onClick={() => onFilterChange('clear')}
         />
-        <Chip label={`${totalCount} total`} variant="outlined" />
+        <Chip label={loading && rows.length === 0 ? 'Loading…' : `${totalCount} total`} variant="outlined" />
       </Stack>
+
+      {loading && rows.length > 0 && <LoadingBar />}
 
       {compact ? (
         <Stack spacing={1}>
-          {rows.map((s) => (
+          {loading && rows.length === 0 ? (
+            <Card variant="outlined">
+              <CardContent>
+                <ListLoading label="Loading students…" />
+              </CardContent>
+            </Card>
+          ) : (
+            rows.map((s) => (
             <Card key={s.id} variant="outlined">
               <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
                 <Stack spacing={1.25}>
@@ -211,8 +235,9 @@ export function StudentsPage() {
                 </Stack>
               </CardContent>
             </Card>
-          ))}
-          {rows.length === 0 && (
+            ))
+          )}
+          {!loading && rows.length === 0 && (
             <Card variant="outlined">
               <CardContent>
                 <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
@@ -279,6 +304,9 @@ export function StudentsPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
+                {loading && rows.length === 0 && (
+                  <LoadingTableRow colSpan={tableColCount} label="Loading students…" />
+                )}
                 {rows.map((s) => (
                   <TableRow
                     key={s.id}
@@ -325,7 +353,7 @@ export function StudentsPage() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {rows.length === 0 && (
+                {!loading && rows.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={tableColCount}>
                       No students match. Try clearing search or enroll a student.
