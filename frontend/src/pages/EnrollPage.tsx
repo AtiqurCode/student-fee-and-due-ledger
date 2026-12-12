@@ -18,6 +18,7 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { ApiError, api } from '../api/client'
 import type { Program, StudentDetail } from '../api/types'
 import { FeedbackDialog } from '../components/FeedbackDialog'
+import { ListLoading } from '../components/ListLoading'
 import { PageHeader } from '../components/PageHeader'
 import { useBranch } from '../context/useBranch'
 import { useFeedback } from '../hooks/useFeedback'
@@ -33,6 +34,7 @@ export function EnrollPage() {
   const navigate = useNavigate()
   const { feedback, clear, showError, showIssues } = useFeedback()
   const [programs, setPrograms] = useState<Program[]>([])
+  const [programsLoaded, setProgramsLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [lookingUp, setLookingUp] = useState(false)
 
@@ -44,7 +46,22 @@ export function EnrollPage() {
   const [existing, setExisting] = useState<StudentDetail | null>(null)
 
   useEffect(() => {
-    void api.listPrograms().then(setPrograms).catch((err) => showError(err, 'Could not load programs'))
+    let cancelled = false
+    api.listPrograms().then(
+      (list) => {
+        if (cancelled) return
+        setPrograms(list)
+        setProgramsLoaded(true)
+      },
+      (err: unknown) => {
+        if (cancelled) return
+        showError(err, 'Could not load programs')
+        setProgramsLoaded(true)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
   }, [showError])
 
   const branchNameById = useMemo(() => {
@@ -67,21 +84,21 @@ export function EnrollPage() {
     [existing],
   )
 
+  const mobileReady = mobile.trim().length >= 8
+  if (!mobileReady && existing) {
+    setExisting(null)
+    setName('')
+    setProgramId('')
+    setCourseIds([])
+    setDiscountPercent(0)
+  }
+  if (!mobileReady && lookingUp) {
+    setLookingUp(false)
+  }
+
   useEffect(() => {
     const trimmed = mobile.trim()
-    if (trimmed.length < 8) {
-      setExisting((prev) => {
-        if (prev) {
-          setName('')
-          setProgramId('')
-          setCourseIds([])
-          setDiscountPercent(0)
-        }
-        return null
-      })
-      setLookingUp(false)
-      return
-    }
+    if (trimmed.length < 8) return
 
     let cancelled = false
     const timer = window.setTimeout(() => {
@@ -258,7 +275,9 @@ export function EnrollPage() {
         subtitle="Mobile loads existing students — pick any branch program"
       />
       <FeedbackDialog feedback={feedback} onClose={clear} />
-      {programs.length === 0 && (
+      {!programsLoaded ? (
+        <ListLoading label="Loading programs…" />
+      ) : programs.length === 0 ? (
         <Alert
           severity="info"
           action={
@@ -269,7 +288,7 @@ export function EnrollPage() {
         >
           No programs yet — create one in Setup.
         </Alert>
-      )}
+      ) : null}
 
       <Card>
         <CardContent>
