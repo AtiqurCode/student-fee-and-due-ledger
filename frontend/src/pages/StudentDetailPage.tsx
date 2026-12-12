@@ -27,6 +27,7 @@ import { Link as RouterLink, useParams, useSearchParams } from 'react-router-dom
 import { api } from '../api/client'
 import type { Payment, StudentDetail } from '../api/types'
 import { FeedbackDialog } from '../components/FeedbackDialog'
+import { ListLoading, LoadingBar } from '../components/ListLoading'
 import { PageHeader } from '../components/PageHeader'
 import { StatMiniCard } from '../components/StatMiniCard'
 import { CoursePurchasesTable } from '../components/student/CoursePurchasesTable'
@@ -60,24 +61,50 @@ export function StudentDetailPage() {
   const [reason, setReason] = useState('')
   const [toast, setToast] = useState<string | null>(null)
   const [loadingError, setLoadingError] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [trackedStudentId, setTrackedStudentId] = useState(studentId)
+  if (studentId !== trackedStudentId) {
+    setTrackedStudentId(studentId)
+    setLoadingError(false)
+  }
   const payRef = useRef<HTMLInputElement>(null)
+
+  const applyStudent = useCallback((detail: StudentDetail) => {
+    setStudent(detail)
+    setLoadingError(false)
+    setAmount((prev) => (prev === '' || prev === 0 ? (detail.due > 0 ? detail.due : '') : prev))
+  }, [])
 
   const load = useCallback(async () => {
     if (!studentId) return
+    setRefreshing(true)
     try {
-      const detail = await api.getStudent(studentId)
-      setStudent(detail)
-      setLoadingError(false)
-      setAmount((prev) => (prev === '' || prev === 0 ? (detail.due > 0 ? detail.due : '') : prev))
+      applyStudent(await api.getStudent(studentId))
     } catch (err) {
       setLoadingError(true)
       showError(err, 'Could not load student')
+    } finally {
+      setRefreshing(false)
     }
-  }, [studentId, showError])
+  }, [studentId, applyStudent, showError])
 
   useEffect(() => {
-    void load()
-  }, [load])
+    if (!studentId) return
+    let cancelled = false
+    api.getStudent(studentId).then(
+      (detail) => {
+        if (!cancelled) applyStudent(detail)
+      },
+      (err: unknown) => {
+        if (cancelled) return
+        setLoadingError(true)
+        showError(err, 'Could not load student')
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [studentId, applyStudent, showError])
 
   useLedgerRefresh(['student', 'students'], load)
 
@@ -170,17 +197,22 @@ export function StudentDetailPage() {
     }
   }
 
-  if (!student) {
+  if (student?.id !== studentId) {
     return (
       <Stack spacing={2}>
         <FeedbackDialog feedback={feedback} onClose={clear} />
-        <Typography>{loadingError ? 'Unable to load student.' : 'Loading student…'}</Typography>
+        {loadingError ? (
+          <Typography>Unable to load student.</Typography>
+        ) : (
+          <ListLoading label="Loading student…" />
+        )}
       </Stack>
     )
   }
 
   return (
     <Stack spacing={2} sx={{ pb: { xs: student.due > 0 ? 2 : 0, sm: 0 } }}>
+      {refreshing && <LoadingBar />}
       <PageHeader
         title={student.name}
         subtitle={
