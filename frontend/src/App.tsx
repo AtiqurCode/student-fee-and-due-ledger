@@ -89,7 +89,7 @@ function BrandMark({ showText = true }: { showText?: boolean }) {
 }
 
 function Shell() {
-  const { branches, branchId, setBranchId, error, reloadBranches } = useBranch()
+  const { branches, branchId, setBranchId, error, reloadBranches, loading } = useBranch()
   const theme = useTheme()
   const isMobile = useMediaQuery(theme.breakpoints.down('md'))
   const [open, setOpen] = useState(false)
@@ -177,10 +177,16 @@ function Shell() {
               displayEmpty
               renderValue={(v) => {
                 const name = branches.find((b) => b.id === v)?.name
-                return name || 'Select branch'
+                if (name) return name
+                return loading ? 'Loading…' : 'Select branch'
               }}
             >
-              {branches.length === 0 && (
+              {loading && (
+                <MenuItem disabled value="">
+                  Loading branches…
+                </MenuItem>
+              )}
+              {!loading && branches.length === 0 && (
                 <MenuItem disabled value="">
                   No branches yet
                 </MenuItem>
