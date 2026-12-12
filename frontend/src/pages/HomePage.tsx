@@ -14,11 +14,20 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom'
 import { api } from '../api/client'
 import type { BranchDuesReport, CollectionReport, StudentListItem } from '../api/types'
 import { FeedbackDialog } from '../components/FeedbackDialog'
+import { ListLoading, LoadingBar } from '../components/ListLoading'
 import { PageHeader } from '../components/PageHeader'
 import { useBranch } from '../context/useBranch'
 import { useFeedback } from '../hooks/useFeedback'
 import { useLedgerRefresh } from '../hooks/useLedgerRefresh'
 import { money, todayDhakaDateInput } from '../utils/dhakaTime'
+
+function fetchDashboard(branchId: string) {
+  return Promise.all([
+    api.listStudents({ pageSize: 500 }),
+    api.getCollections(branchId, { date: todayDhakaDateInput() }),
+    api.getBranchDues(branchId),
+  ])
+}
 
 export function HomePage() {
   const { branchId, branch, reloadBranches } = useBranch()
@@ -28,26 +37,53 @@ export function HomePage() {
   const [collections, setCollections] = useState<CollectionReport | null>(null)
   const [dues, setDues] = useState<BranchDuesReport | null>(null)
   const [seeding, setSeeding] = useState(false)
+  const [readyBranchId, setReadyBranchId] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const dashboardLoading = Boolean(branchId) && readyBranchId !== branchId
 
-  const loadDashboard = useCallback(async () => {
-    if (!branchId) return
-    try {
-      const [listPage, coll, due] = await Promise.all([
-        api.listStudents({ pageSize: 500 }),
-        api.getCollections(branchId, { date: todayDhakaDateInput() }),
-        api.getBranchDues(branchId),
-      ])
+  const applyDashboard = useCallback(
+    (listPage: { items: StudentListItem[] }, coll: CollectionReport, due: BranchDuesReport) => {
       setStudents(listPage.items)
       setCollections(coll)
       setDues(due)
+    },
+    [],
+  )
+
+  const loadDashboard = useCallback(async () => {
+    if (!branchId) return
+    setRefreshing(true)
+    try {
+      const [listPage, coll, due] = await fetchDashboard(branchId)
+      applyDashboard(listPage, coll, due)
+      setReadyBranchId(branchId)
     } catch (err) {
       showError(err, 'Could not load dashboard')
+      setReadyBranchId(branchId)
+    } finally {
+      setRefreshing(false)
     }
-  }, [branchId, showError])
+  }, [branchId, applyDashboard, showError])
 
   useEffect(() => {
-    void loadDashboard()
-  }, [loadDashboard])
+    if (!branchId) return
+    let cancelled = false
+    fetchDashboard(branchId).then(
+      ([listPage, coll, due]) => {
+        if (cancelled) return
+        applyDashboard(listPage, coll, due)
+        setReadyBranchId(branchId)
+      },
+      (err: unknown) => {
+        if (cancelled) return
+        showError(err, 'Could not load dashboard')
+        setReadyBranchId(branchId)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [branchId, applyDashboard, showError])
 
   useLedgerRefresh(['students', 'collections'], loadDashboard)
 
@@ -121,6 +157,8 @@ export function HomePage() {
         ))}
       </Stack>
 
+      {refreshing && !dashboardLoading && <LoadingBar />}
+
       <Box
         sx={{
           display: 'grid',
@@ -129,10 +167,10 @@ export function HomePage() {
         }}
       >
         {[
-          { label: 'Students', value: String(stats.students), to: '/students' },
-          { label: 'With due', value: String(stats.withDue), to: '/students' },
-          { label: 'Branch due', value: money(stats.totalDue), to: '/reports' },
-          { label: "Today's net", value: money(stats.todayNet), to: '/reports' },
+          { label: 'Students', value: dashboardLoading ? '…' : String(stats.students), to: '/students' },
+          { label: 'With due', value: dashboardLoading ? '…' : String(stats.withDue), to: '/students' },
+          { label: 'Branch due', value: dashboardLoading ? '…' : money(stats.totalDue), to: '/reports' },
+          { label: "Today's net", value: dashboardLoading ? '…' : money(stats.todayNet), to: '/reports' },
         ].map((s) => (
           <Card key={s.label} variant="outlined">
             <CardActionArea
@@ -170,6 +208,8 @@ export function HomePage() {
             <Typography variant="body2" color="text.secondary">
               Select a branch to see dues.
             </Typography>
+          ) : dashboardLoading ? (
+            <ListLoading label="Loading dues…" />
           ) : dueStudents.length === 0 ? (
             <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
               <Typography variant="body2" color="text.secondary">
