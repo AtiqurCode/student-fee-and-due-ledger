@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api, type CollectionsQuery } from '../api/client'
 import type { BranchDuesReport, CollectionReport } from '../api/types'
 import { FeedbackDialog } from '../components/FeedbackDialog'
+import { ListLoading, LoadingBar } from '../components/ListLoading'
 import { PageHeader } from '../components/PageHeader'
 import { useBranch } from '../context/useBranch'
 import { useFeedback } from '../hooks/useFeedback'
@@ -34,6 +35,13 @@ function currentMonthInput() {
 
 function currentYear() {
   return Number(todayDhakaDateInput().slice(0, 4))
+}
+
+function fetchReports(branchId: string, query: CollectionsQuery) {
+  return Promise.all([
+    api.getCollections(branchId, query),
+    api.getBranchDues(branchId),
+  ])
 }
 
 export function ReportsPage() {
@@ -51,6 +59,8 @@ export function ReportsPage() {
   const [year, setYear] = useState(currentYear())
   const [collections, setCollections] = useState<CollectionReport | null>(null)
   const [dues, setDues] = useState<BranchDuesReport | null>(null)
+  const [readyKey, setReadyKey] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
   const { feedback, clear, showError } = useFeedback()
 
   const query = useMemo((): CollectionsQuery | null => {
@@ -75,23 +85,50 @@ export function ReportsPage() {
     return [y, y - 1, y - 2, y - 3]
   }, [])
 
+  const applyReports = useCallback((c: CollectionReport, d: BranchDuesReport) => {
+    setCollections(c)
+    setDues(d)
+  }, [])
+
+  const requestKey = !branchId || !query ? '' : `${branchId}|${JSON.stringify(query)}`
+  const reportsLoading = requestKey !== '' && readyKey !== requestKey
+
   const loadReports = useCallback(async () => {
     if (!branchId || !query) return
+    const key = `${branchId}|${JSON.stringify(query)}`
+    setRefreshing(true)
     try {
-      const [c, d] = await Promise.all([
-        api.getCollections(branchId, query),
-        api.getBranchDues(branchId),
-      ])
-      setCollections(c)
-      setDues(d)
+      const [c, d] = await fetchReports(branchId, query)
+      applyReports(c, d)
+      setReadyKey(key)
     } catch (err) {
       showError(err, 'Could not load reports')
+      setReadyKey(key)
+    } finally {
+      setRefreshing(false)
     }
-  }, [branchId, query, showError])
+  }, [branchId, query, applyReports, showError])
 
   useEffect(() => {
-    void loadReports()
-  }, [loadReports])
+    if (!branchId || !query) return
+    let cancelled = false
+    const key = `${branchId}|${JSON.stringify(query)}`
+    fetchReports(branchId, query).then(
+      ([c, d]) => {
+        if (cancelled) return
+        applyReports(c, d)
+        setReadyKey(key)
+      },
+      (err: unknown) => {
+        if (cancelled) return
+        showError(err, 'Could not load reports')
+        setReadyKey(key)
+      },
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [branchId, query, applyReports, showError])
 
   useLedgerRefresh(['collections', 'students'], loadReports)
 
@@ -223,7 +260,10 @@ export function ReportsPage() {
             )}
           </Stack>
 
-          {collections && (
+          {reportsLoading && <ListLoading label="Loading collections…" />}
+          {refreshing && !reportsLoading && <LoadingBar />}
+
+          {collections && !reportsLoading && (
             <>
               <Typography variant="body2" color="text.secondary">
                 Period: {periodHint}
@@ -319,7 +359,10 @@ export function ReportsPage() {
         </Stack>
       )}
 
-      {tab === 1 && dues && (
+      {tab === 1 && reportsLoading && <ListLoading label="Loading dues…" />}
+      {tab === 1 && refreshing && !reportsLoading && <LoadingBar />}
+
+      {tab === 1 && dues && !reportsLoading && (
         <Card>
           <CardContent sx={{ overflowX: 'auto' }}>
             <Typography sx={{ fontWeight: 700, mb: 2 }}>
