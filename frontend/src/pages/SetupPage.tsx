@@ -24,6 +24,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api/client'
 import type { Program } from '../api/types'
 import { FeedbackDialog } from '../components/FeedbackDialog'
+import { ListLoading, LoadingBar, LoadingTableRow } from '../components/ListLoading'
 import { PageHeader } from '../components/PageHeader'
 import { useBranch } from '../context/useBranch'
 import { useFeedback } from '../hooks/useFeedback'
@@ -54,11 +55,19 @@ function sameName(a: string, b: string) {
   return a.trim().toLowerCase() === b.trim().toLowerCase()
 }
 
+function feeEditsFromPrograms(list: Program[]) {
+  const fees: Record<string, number> = {}
+  list.forEach((p) => p.courses.forEach((c) => (fees[c.id] = c.currentFee)))
+  return fees
+}
+
 export function SetupPage() {
-  const { branches, branchId, reloadBranches } = useBranch()
+  const { branches, branchId, reloadBranches, loading: branchesLoading } = useBranch()
   const { feedback, clear, showError, showIssues } = useFeedback()
   const [tab, setTab] = useState(0)
   const [programs, setPrograms] = useState<Program[]>([])
+  const [programsLoaded, setProgramsLoaded] = useState(false)
+  const [programsRefreshing, setProgramsRefreshing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -74,11 +83,28 @@ export function SetupPage() {
 
   const [feeEdits, setFeeEdits] = useState<Record<string, number>>({})
   const [feeFilterBranch, setFeeFilterBranch] = useState(branchId)
+  const [trackedBranchId, setTrackedBranchId] = useState(branchId)
+
+  if (branchId !== trackedBranchId) {
+    setTrackedBranchId(branchId)
+    if (branchId) {
+      setProgramBranchId(branchId)
+      setFeeFilterBranch(branchId)
+    }
+  }
 
   const branchPrograms = useMemo(
     () => programs.filter((p) => p.branchId === programBranchId),
     [programs, programBranchId],
   )
+
+  const resolvedProgramId =
+    existingProgramId && branchPrograms.some((p) => p.id === existingProgramId)
+      ? existingProgramId
+      : (branchPrograms[0]?.id ?? '')
+  if (resolvedProgramId !== existingProgramId) {
+    setExistingProgramId(resolvedProgramId)
+  }
 
   const visiblePrograms = useMemo(
     () => (feeFilterBranch ? programs.filter((p) => p.branchId === feeFilterBranch) : programs),
@@ -115,36 +141,39 @@ export function SetupPage() {
   )
 
   async function reload() {
+    setProgramsRefreshing(true)
     try {
       const list = await api.listPrograms()
       setPrograms(list)
-      const fees: Record<string, number> = {}
-      list.forEach((p) => p.courses.forEach((c) => (fees[c.id] = c.currentFee)))
-      setFeeEdits(fees)
+      setFeeEdits(feeEditsFromPrograms(list))
+      setProgramsLoaded(true)
     } catch (err) {
       showError(err, 'Could not load programs')
+      setProgramsLoaded(true)
+    } finally {
+      setProgramsRefreshing(false)
     }
   }
 
   useEffect(() => {
-    void reload()
-  }, [])
-
-  useEffect(() => {
-    if (branchId) {
-      setProgramBranchId(branchId)
-      setFeeFilterBranch(branchId)
+    let cancelled = false
+    api.listPrograms().then(
+      (list) => {
+        if (cancelled) return
+        setPrograms(list)
+        setFeeEdits(feeEditsFromPrograms(list))
+        setProgramsLoaded(true)
+      },
+      (err: unknown) => {
+        if (cancelled) return
+        showError(err, 'Could not load programs')
+        setProgramsLoaded(true)
+      },
+    )
+    return () => {
+      cancelled = true
     }
-  }, [branchId])
-
-  useEffect(() => {
-    if (!existingProgramId && branchPrograms[0]) {
-      setExistingProgramId(branchPrograms[0].id)
-    }
-    if (existingProgramId && !branchPrograms.some((p) => p.id === existingProgramId)) {
-      setExistingProgramId(branchPrograms[0]?.id || '')
-    }
-  }, [branchPrograms, existingProgramId])
+  }, [showError])
 
   async function createBranch() {
     const issues: string[] = []
@@ -350,10 +379,14 @@ export function SetupPage() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {branches.length === 0 && (
-                    <TableRow>
-                      <TableCell colSpan={3}>No branches yet.</TableCell>
-                    </TableRow>
+                  {branchesLoading ? (
+                    <LoadingTableRow colSpan={3} label="Loading branches…" />
+                  ) : (
+                    branches.length === 0 && (
+                      <TableRow>
+                        <TableCell colSpan={3}>No branches yet.</TableCell>
+                      </TableRow>
+                    )
                   )}
                   {branches.map((b) => (
                     <TableRow key={b.id}>
@@ -499,7 +532,10 @@ export function SetupPage() {
                 </Stack>
               ) : (
                 <Stack spacing={1.75}>
-                  {branchPrograms.length === 0 ? (
+                  {programsRefreshing && <LoadingBar />}
+                  {!programsLoaded ? (
+                    <ListLoading label="Loading programs…" />
+                  ) : branchPrograms.length === 0 ? (
                     <Alert
                       severity="info"
                       action={
@@ -630,7 +666,10 @@ export function SetupPage() {
                 ))}
               </TextField>
 
-              {visiblePrograms.length === 0 ? (
+              {programsRefreshing && <LoadingBar />}
+              {!programsLoaded ? (
+                <ListLoading label="Loading programs…" />
+              ) : visiblePrograms.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">
                   No programs yet.
                 </Typography>
